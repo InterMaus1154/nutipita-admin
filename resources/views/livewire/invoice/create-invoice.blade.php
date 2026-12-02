@@ -61,15 +61,21 @@
         </div>
         <div class="flex justify-between flex-wrap gap-4">
             {{--order date from/to--}}
-            <div class="flex gap-6 justify-self-end">
+            <div class="flex gap-6 justify-self-end flex-wrap">
                 <x-form.form-wrapper>
                     <x-form.form-label id="due_from" text="Due From"/>
                     <x-form.form-input type="date" id="due_from" wireModelLive="due_from"/>
                 </x-form.form-wrapper>
                 <x-form.form-wrapper>
                     <x-form.form-label id="due_to" text="Due To"/>
-                    <x-form.form-input type="date" id="due_to" wireModelLive="due_to"/>
+                    <x-form.form-input type="date" id="due_to" wireModelLive="due_to" />
                 </x-form.form-wrapper>
+                @if($formMode === CreateInvoiceMode::MANUAL)
+                    <x-form.form-wrapper>
+                        <x-form.form-label id="attach_orders" text="Link orders to invoice"/>
+                        <x-form.form-input type="checkbox" id="attach_orders" wireModelLive="attach_orders" class="size-5"/>
+                    </x-form.form-wrapper>
+                @endif
             </div>
             <div class="flex gap-6 justify-self-end flex-wrap">
                 {{--invoice total--}}

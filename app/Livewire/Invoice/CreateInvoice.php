@@ -43,6 +43,8 @@ class CreateInvoice extends Component
     public array $invoiceProducts = [];
     public string $invoice_number;
     public string $liveInvoiceTotal = '£----';
+
+    public bool $attach_orders = true;
     // ---
     // End Form fields
     // ---
@@ -181,7 +183,7 @@ class CreateInvoice extends Component
                     periodTo: new Carbon($this->due_to),
                     invoiceNumber: $this->invoice_number,
                     products: $products,
-                    attachOrders: true,
+                    attachOrders: $this->attach_orders,
                     deliveryCharge: DeliveryCharge::fromString($this->invoice_delivery_charge),
                     credit: $this->invoice_credit,
                 ));
