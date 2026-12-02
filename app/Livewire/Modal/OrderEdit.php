@@ -2,6 +2,7 @@
 
 namespace App\Livewire\Modal;
 
+use App\Livewire\Order\OrderPopupCard;
 use App\Models\Order;
 use App\Models\Product;
 use App\Services\OrderService;
@@ -43,6 +44,7 @@ class OrderEdit extends Component
             $orderService->updateOrder($this->order, $this->fields, $this->selectedProducts);
             $this->dispatch('refresh');
             $this->dispatch('modal-close')->to(ModalContainer::class);
+            $this->dispatch('close-order-popup')->to(OrderPopupCard::class);
         } catch (InvalidArgumentException $e) {
             $this->addError('products', $e->getMessage());
         } catch (Exception $e) {

@@ -5,6 +5,7 @@ namespace App\Livewire\Order;
 use App\Domain\Invoice\Exceptions\CannotCreateInvoiceException;
 use App\Domain\Invoice\Services\InvoiceService;
 use App\Domain\Invoice\Strategies\CreateInvoiceStrategyFactory;
+use App\Livewire\Modal\ModalContainer;
 use App\Livewire\OrderList;
 use App\Models\Order;
 use App\Services\OrderService;
@@ -74,6 +75,12 @@ class OrderPopupCard extends Component
     public function refresh(): void
     {
 
+    }
+
+    #[On('close-order-popup')]
+    public function close(): void
+    {
+        $this->dispatch('modal-clear')->to(ModalContainer::class);
     }
 
     public function render(): View
