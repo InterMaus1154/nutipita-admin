@@ -47,5 +47,18 @@ services:
       RUSTFS_ADDRESS: ':9000'
       RUSTFS_CONSOLE_ADDRESS: ':9001'
       RUSTFS_CONSOLE_ENABLE: 'true'
+  db_test:
+    image: mysql:8.4
+    restart: unless-stopped
+    command: --performance-schema=OFF --innodb-buffer-pool-size=64M --max-connections=30
+    tmpfs:
+      - /var/lib/mysql
+    ports:
+      - '127.0.0.1:3309:3306'
+    environment:
+      MYSQL_ROOT_PASSWORD: test
+      MYSQL_DATABASE: testing
+      MYSQL_USER: test
+      MYSQL_PASSWORD: test
 volumes:
   rustfs_data:
