@@ -7,14 +7,15 @@
     "license": "MIT",
     "require": {
         "php": "^8.5",
+        "ext-pdo": "*",
         "barryvdh/laravel-dompdf": "^3.1",
         "laravel/framework": "^11.31",
         "laravel/tinker": "^2.9",
+        "league/flysystem-aws-s3-v3": "^3.0",
         "livewire/flux": "^2.1",
         "livewire/livewire": "^3.6",
         "mobiledetect/mobiledetectlib": "^4.11",
-        "yaza/laravel-google-drive-storage": "^4.1",
-        "ext-pdo": "*"
+        "yaza/laravel-google-drive-storage": "^4.1"
     },
     "require-dev": {
         "fakerphp/faker": "^1.23",
