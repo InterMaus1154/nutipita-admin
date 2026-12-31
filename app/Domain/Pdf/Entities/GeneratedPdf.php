@@ -32,7 +32,7 @@ class GeneratedPdf
      * @param string $disk
      * @return string
      */
-    public function saveToLocal(string $finalPath, bool $bindWithFilename = false, string $disk = 'local'): string
+    public function saveToDisk(string $finalPath, bool $bindWithFilename = false, string $disk = 'local'): string
     {
         $filename = $this->getFilename();
         if ($bindWithFilename) {
@@ -50,7 +50,7 @@ class GeneratedPdf
             $this->filesystem->disk($disk)->put($resolvedPath, $output);
             return $resolvedPath;
         } catch (\Throwable $e) {
-            throw new CannotGeneratePdfException('Pdf generation failed', previous: $e);
+            throw new CannotGeneratePdfException('Pdf saving failed to disk ' . $disk, previous: $e);
         }
     }
 
