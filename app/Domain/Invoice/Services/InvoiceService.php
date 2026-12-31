@@ -44,22 +44,32 @@ class InvoiceService
 
             $this->orders->updateStatusByIds($orderIds, OrderStatus::Y_CONFIRMED);
             $this->invoices->delete($id);
-            $this->deleteInvoiceFile($invoice->getInvoicePath());
             $this->db->commit();
         } catch (\Throwable $e) {
             $this->db->rollBack();
             report($e);
             throw $e;
         }
+
+        if (isset($invoice)) {
+            $this->deleteInvoiceFile($invoice->getInvoicePath(), $invoice->getId());
+        }
     }
 
-    private function deleteInvoiceFile(string $path): void
+    private function deleteInvoiceFile(string $path, int $id): void
     {
         try {
-            Storage::disk('local')->delete($path);
+            Storage::disk('invoices')->delete($path);
         } catch (\Throwable $e) {
-            $exception = new CannotDeleteInvoiceFileException($e->getMessage());
-            throw $exception;
+            $exception = new CannotDeleteInvoiceFileException($id, previous: $e);
+            report($exception);
+        }
+
+        try {
+            Storage::disk('s3')->delete($path);
+        } catch (\Throwable $e) {
+            $exception = new CannotDeleteInvoiceFileException($id, previous: $e);
+            report($exception);
         }
     }
 
@@ -139,7 +149,7 @@ class InvoiceService
 
             $invoice = $this->invoices->commit($invoice);
 
-            if(!empty($data->orderIds)) {
+            if (!empty($data->orderIds)) {
                 $this->invoices->linkToOrders($invoice->getId(), $data->orderIds);
             }
 
@@ -150,7 +160,7 @@ class InvoiceService
 
             try {
                 $this->dispatcher->dispatch(new InvoiceCreated($invoice));
-            }catch (\Throwable $e){
+            } catch (\Throwable $e) {
                 $this->logger->warning('[InvoiceService] Failed to dispatch InvoiceCreated: ' . $e->getMessage(), ['e' => $e]);
             }
 
