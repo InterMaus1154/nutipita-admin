@@ -50,6 +50,7 @@ class InvoiceServiceTest extends TestCase
 
         Storage::fake('local');
         Storage::fake('invoices');
+        Storage::fake('s3');
         $this->service = $this->app->make(InvoiceService::class);
     }
 

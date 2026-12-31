@@ -36,6 +36,7 @@ class CreateManualInvoiceStrategyTest extends TestCase
         // the service tests below create invoices, which also write a pdf
         Storage::fake('local');
         Storage::fake('invoices');
+        Storage::fake('s3');
     }
 
     private function priceFor(Customer $customer, Product $product, float $price): void

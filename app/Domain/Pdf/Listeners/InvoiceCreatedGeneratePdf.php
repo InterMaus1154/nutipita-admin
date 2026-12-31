@@ -3,13 +3,11 @@
 namespace App\Domain\Pdf\Listeners;
 
 use App\Domain\Invoice\Events\InvoiceCreated;
-use App\Domain\Pdf\Entities\GeneratedPdf;
 use App\Domain\Pdf\Events\FileFailed;
 use App\Domain\Pdf\Events\FileSaved;
 use App\Domain\Pdf\Exceptions\CannotGeneratePdfException;
 use App\Domain\Pdf\Services\InvoicePdfService;
 use App\Helpers\DispatcherInterface;
-use Psr\Log\LoggerInterface;
 
 class InvoiceCreatedGeneratePdf
 {
@@ -32,8 +30,13 @@ class InvoiceCreatedGeneratePdf
             return;
         }
 
+        $errorMeta = [
+            'entity' => 'invoice',
+            'entity_id' => $invoice->getId()
+        ];
+
         try {
-            $savedPath = $generatedPdf->saveToDisk($invoice->getInvoicePath(), disk: 'invoices');
+            $savedPath = $generatedPdf->saveToDisk($invoice->getInvoicePath(), disk: 'invoices', metadata: $errorMeta);
         } catch (\Throwable $e) {
             $message = sprintf('PDF saving failed for invoice %s for local disk', $invoice->getId());
             $failure = $e instanceof CannotGeneratePdfException ? $e : new CannotGeneratePdfException($message, previous: $e);
@@ -41,7 +44,7 @@ class InvoiceCreatedGeneratePdf
         }
 
         try {
-            $savedPath = $generatedPdf->saveToDisk($invoice->getInvoicePath(), disk: 's3');
+            $savedPath = $generatedPdf->saveToDisk($invoice->getInvoicePath(), disk: 's3', metadata: $errorMeta);
         } catch (\Throwable $e) {
             $message = sprintf('PDF saving failed for invoice %s for s3 disk', $invoice->getId());
             $failure = $e instanceof CannotGeneratePdfException ? $e : new CannotGeneratePdfException($message, previous: $e);
