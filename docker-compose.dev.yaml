@@ -3,6 +3,7 @@ services:
     user: "1000:1000"
     environment:
       COMPOSER_HOME: /tmp/composer
+      HOME: /tmp
     volumes:
       - ./:/var/www/html
       - ./.env:/var/www/html/.env
@@ -31,3 +32,20 @@ services:
       - ./:/app
     ports:
       - "127.0.0.1:5173:5173"
+  rustfs:
+    image: rustfs/rustfs:latest
+    restart: unless-stopped
+    command: /data
+    ports:
+      - '127.0.0.1:9000:9000'
+      - '127.0.0.1:9001:9001'
+    volumes:
+      - rustfs_data:/data
+    environment:
+      RUSTFS_ACCESS_KEY: ${AWS_ACCESS_KEY_ID}
+      RUSTFS_SECRET_KEY: ${AWS_SECRET_ACCESS_KEY}
+      RUSTFS_ADDRESS: ':9000'
+      RUSTFS_CONSOLE_ADDRESS: ':9001'
+      RUSTFS_CONSOLE_ENABLE: 'true'
+volumes:
+  rustfs_data:
