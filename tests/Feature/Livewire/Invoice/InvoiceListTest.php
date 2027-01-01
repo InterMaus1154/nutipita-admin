@@ -26,6 +26,7 @@ class InvoiceListTest extends TestCase
 
         Storage::fake('local');
         Storage::fake('invoices');
+        Storage::fake('s3');
     }
 
     private function storedInvoiceStatus(int $invoiceId): int

@@ -13,6 +13,8 @@ use App\Domain\Pdf\Listeners\InvoiceCreatedGeneratePdf;
 use App\Domain\Product\Contracts\ProductRepository;
 use App\Helpers\Dispatcher;
 use App\Helpers\DispatcherInterface;
+use App\Helpers\JobQueued;
+use App\Helpers\JobQueuedListener;
 use App\Http\Middleware\AuthMiddleware;
 use App\Infrastructure\Invoice\InvoiceEloquentRepository;
 use App\Infrastructure\Order\OrderEloquentRepository;
@@ -20,8 +22,10 @@ use App\Infrastructure\Product\ProductEloquentRepository;
 use Detection\MobileDetect;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\LazyLoadingViolationException;
+use Illuminate\Queue\Events\JobQueued as IlluminateJobQueued;
 use Illuminate\Support\Facades\Blade;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Event;
 use Illuminate\Support\Facades\View;
 use Illuminate\Support\ServiceProvider;
 use Livewire\LivewireManager;
@@ -91,5 +95,16 @@ class AppServiceProvider extends ServiceProvider
         $dispatcher->listen(InvoiceCreated::class, InvoiceCreatedGeneratePdf::class);
         $dispatcher->listen(FileSaved::class, FileSavedListener::class);
         $dispatcher->listen(FileFailed::class, FileFailedListener::class);
+
+        $this->customJobListenerRegister($dispatcher);
+    }
+
+    private function customJobListenerRegister(DispatcherInterface $dispatcher): void
+    {
+        Event::listen(function (IlluminateJobQueued $event) use($dispatcher){
+            $dispatcher->dispatch(new JobQueued($event));
+        });
+
+        $dispatcher->listen(JobQueued::class, JobQueuedListener::class);
     }
 }

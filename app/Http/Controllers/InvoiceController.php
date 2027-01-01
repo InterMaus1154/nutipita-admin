@@ -2,17 +2,23 @@
 
 namespace App\Http\Controllers;
 
+use App\Domain\Invoice\Contracts\InvoiceRepository;
 use App\Domain\Invoice\Entities\Invoice;
+use App\Domain\Invoice\Exceptions\InvoiceNotFoundException;
+use App\Domain\Invoice\Services\InvoiceFileRetriever;
 use App\Domain\Pdf\Exceptions\CannotGeneratePdfException;
 use App\Domain\Pdf\Exceptions\NoItemsForInvoiceSummaryException;
 use App\Domain\Pdf\Services\InvoiceSummaryPdfService;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Response;
-use Illuminate\Support\Facades\Storage;
 
 class InvoiceController extends Controller
 {
-    public function __construct(private InvoiceSummaryPdfService $summaryPdf)
+    public function __construct(
+        private InvoiceSummaryPdfService $summaryPdf,
+        private InvoiceFileRetriever $invoiceFileRetriever,
+        private InvoiceRepository $invoices,
+    )
     {
     }
 
@@ -42,19 +48,20 @@ class InvoiceController extends Controller
      */
     public function download(Invoice|int $invoiceId)
     {
-        $invoice = Invoice::find($invoiceId);
-        if (is_null($invoice)) {
-            abort(404);
+        if(is_int($invoiceId)) {
+            $invoice = $this->invoices->findById($invoiceId);
+            if(is_null($invoice)) {
+                throw new InvoiceNotFoundException($invoiceId);
+            }
+        } else {
+            $invoice = $invoiceId;
         }
 
-        $filename = 'INV-' . $invoice->invoice_number . 'pdf';
-        $path = Storage::disk('local')->path($invoice->invoice_path);
+        $filesystem = $this->invoiceFileRetriever->getFilesystem($invoice);
 
-        if (!Storage::disk('local')->exists($invoice->invoice_path)) {
-            abort(404);
-        }
+        $filename = 'INV-' . $invoice->getInvoiceNumber() . '.pdf';
 
-        return response()->download($path, 'INV-' . $invoice->invoice_number . '.pdf', [
+        return $filesystem->download($invoice->getInvoicePath(), 'INV-' . $invoice->getInvoiceNumber() . '.pdf', [
             'Content-Type' => 'application/octet-stream',
             'Content-Disposition' => "attachment; filename=$filename"
         ]);
@@ -65,13 +72,10 @@ class InvoiceController extends Controller
      */
     public function viewInline(Invoice $invoice)
     {
-        if (!Storage::disk('local')->exists($invoice->invoice_path)) {
-            abort(404);
-        }
+        $filesystem = $this->invoiceFileRetriever->getFilesystem($invoice);
 
-        $path = Storage::disk('local')->path($invoice->invoice_path);
-        $filename = 'INV-' . $invoice->invoice_number . '.pdf';
-        return response()->file($path, [
+        $filename = 'INV-' . $invoice->getInvoiceNumber() . '.pdf';
+        return $filesystem->response($invoice->getInvoicePath(), name: $filename, headers: [
             'Content-Type' => 'application/pdf',
             'Content-Disposition' => "inline; filename=$filename",
             'Cache-Control' => 'no-cache, must-revalidate, max-age=0, post-check=0, pre-check=0'

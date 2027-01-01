@@ -11,6 +11,7 @@ use App\Enums\OrderStatus;
 use App\Infrastructure\Invoice\InvoiceEloquentRepository;
 use App\Models\CreditNote;
 use Illuminate\Support\Facades\DB;
+use App\Domain\Invoice\Exceptions\CannotDeleteInvoiceFileException;
 use Mockery;
 use PHPUnit\Framework\Attributes\DataProvider;
 use Illuminate\Database\QueryException;
@@ -32,6 +33,7 @@ use App\Models\Customer;
 use App\Models\Order;
 use App\Models\Product;
 use Carbon\Carbon;
+use Illuminate\Contracts\Filesystem\Filesystem;
 use Psr\Log\AbstractLogger;
 use Psr\Log\LoggerInterface;
 use Tests\TestCase;
@@ -50,6 +52,7 @@ class InvoiceServiceTest extends TestCase
 
         Storage::fake('local');
         Storage::fake('invoices');
+        Storage::fake('s3');
         $this->service = $this->app->make(InvoiceService::class);
     }
 
@@ -124,27 +127,101 @@ class InvoiceServiceTest extends TestCase
         $this->assertSame('O_DELIVERED_UNPAID', $this->storedOrderStatus($keptOrder));
     }
 
-    public function test_delete_removes_the_pdf_file(): void
+    /**
+     * Puts the pdf on both disks it is saved to
+     */
+    private function storePdf(string $path): void
+    {
+        Storage::disk('invoices')->put($path, 'pdf');
+        Storage::disk('s3')->put($path, 'pdf');
+    }
+
+    /**
+     * Swaps a disk for one that cannot delete anything
+     */
+    private function makeDeletingFailOn(string $disk): void
+    {
+        $broken = Mockery::mock(Filesystem::class);
+        $broken->shouldReceive('delete')->once()->andThrow(new \RuntimeException($disk . ' is down'));
+        Storage::set($disk, $broken);
+    }
+
+    /**
+     * @param string[] $causes the messages of the errors the disks threw
+     */
+    private function assertFileDeleteFailuresReported(int $invoiceId, array $causes): void
+    {
+        foreach ($causes as $cause) {
+            Exceptions::assertReported(fn(CannotDeleteInvoiceFileException $e) => $e->getMessage() === 'Couldnt delete file for invoice ' . $invoiceId
+                && $e->getPrevious()?->getMessage() === $cause);
+        }
+        Exceptions::assertReportedCount(count($causes));
+    }
+
+    public function test_delete_removes_the_pdf_file_from_the_invoices_disk_and_s3(): void
     {
         $invoice = $this->createInvoice();
-        Storage::disk('local')->put($invoice->invoice_path, 'pdf');
+        $this->storePdf($invoice->invoice_path);
 
         $this->service->delete($invoice->invoice_id);
 
-        Storage::disk('local')->assertMissing($invoice->invoice_path);
+        Storage::disk('invoices')->assertMissing($invoice->invoice_path);
+        Storage::disk('s3')->assertMissing($invoice->invoice_path);
     }
 
     public function test_delete_does_not_remove_the_pdf_of_other_invoices(): void
     {
         $gone = $this->createInvoice();
         $kept = $this->createInvoice();
-        Storage::disk('local')->put($gone->invoice_path, 'pdf');
-        Storage::disk('local')->put('invoices/other.pdf', 'pdf');
         $kept->update(['invoice_path' => 'invoices/other.pdf']);
+        $this->storePdf($gone->invoice_path);
+        $this->storePdf('invoices/other.pdf');
 
         $this->service->delete($gone->invoice_id);
 
-        Storage::disk('local')->assertExists('invoices/other.pdf');
+        Storage::disk('invoices')->assertExists('invoices/other.pdf');
+        Storage::disk('s3')->assertExists('invoices/other.pdf');
+    }
+
+    public function test_delete_still_removes_the_s3_file_when_the_invoices_disk_fails(): void
+    {
+        Exceptions::fake();
+        $invoice = $this->createInvoice();
+        $this->storePdf($invoice->invoice_path);
+        $this->makeDeletingFailOn('invoices');
+
+        $this->service->delete($invoice->invoice_id);
+
+        $this->assertDatabaseMissing('invoices', ['invoice_id' => $invoice->invoice_id]);
+        Storage::disk('s3')->assertMissing($invoice->invoice_path);
+        $this->assertFileDeleteFailuresReported($invoice->invoice_id, ['invoices is down']);
+    }
+
+    public function test_delete_reports_an_s3_failure_without_throwing(): void
+    {
+        Exceptions::fake();
+        $invoice = $this->createInvoice();
+        $this->storePdf($invoice->invoice_path);
+        $this->makeDeletingFailOn('s3');
+
+        $this->service->delete($invoice->invoice_id);
+
+        $this->assertDatabaseMissing('invoices', ['invoice_id' => $invoice->invoice_id]);
+        Storage::disk('invoices')->assertMissing($invoice->invoice_path);
+        $this->assertFileDeleteFailuresReported($invoice->invoice_id, ['s3 is down']);
+    }
+
+    public function test_delete_reports_both_failures_when_no_file_can_be_deleted(): void
+    {
+        Exceptions::fake();
+        $invoice = $this->createInvoice();
+        $this->makeDeletingFailOn('invoices');
+        $this->makeDeletingFailOn('s3');
+
+        $this->service->delete($invoice->invoice_id);
+
+        $this->assertDatabaseMissing('invoices', ['invoice_id' => $invoice->invoice_id]);
+        $this->assertFileDeleteFailuresReported($invoice->invoice_id, ['invoices is down', 's3 is down']);
     }
 
     public function test_delete_works_for_an_invoice_without_orders_or_a_pdf_file(): void
@@ -198,7 +275,7 @@ class InvoiceServiceTest extends TestCase
         $invoice = $this->createInvoice();
         $order = $this->createOrder($invoice->customer_id, OrderStatus::G_PAID);
         $invoice->orders()->attach($order->order_id);
-        Storage::disk('local')->put($invoice->invoice_path, 'pdf');
+        $this->storePdf($invoice->invoice_path);
         CreditNote::create([
             'invoice_id' => $invoice->invoice_id,
             'credit_note_issued_at' => '2026-03-10',
@@ -214,7 +291,8 @@ class InvoiceServiceTest extends TestCase
         $this->assertDatabaseHas('invoices', ['invoice_id' => $invoice->invoice_id]);
         $this->assertDatabaseHas('invoice_orders', ['invoice_id' => $invoice->invoice_id, 'order_id' => $order->order_id]);
         $this->assertSame('G_PAID', $this->storedOrderStatus($order), 'the order status update must be rolled back');
-        Storage::disk('local')->assertExists($invoice->invoice_path);
+        Storage::disk('invoices')->assertExists($invoice->invoice_path);
+        Storage::disk('s3')->assertExists($invoice->invoice_path);
     }
 
     // ====
