@@ -3,6 +3,7 @@
 namespace App\Domain\Pdf\Listeners;
 
 use App\Domain\Invoice\Events\InvoiceCreated;
+use App\Domain\Invoice\Jobs\UploadInvoicePdfToS3Job;
 use App\Domain\Pdf\Events\FileFailed;
 use App\Domain\Pdf\Events\FileSaved;
 use App\Domain\Pdf\Exceptions\CannotGeneratePdfException;
@@ -43,20 +44,16 @@ class InvoiceCreatedGeneratePdf
             $this->dispatcher->dispatch(new FileFailed($failure));
         }
 
-        try {
-            $savedPath = $generatedPdf->saveToDisk($invoice->getInvoicePath(), disk: 's3', metadata: $errorMeta);
-        } catch (\Throwable $e) {
-            $message = sprintf('PDF saving failed for invoice %s for s3 disk', $invoice->getId());
-            $failure = $e instanceof CannotGeneratePdfException ? $e : new CannotGeneratePdfException($message, previous: $e);
-            $this->dispatcher->dispatch(new FileFailed($failure));
+        if(isset($savedPath)) {
+            $this->dispatcher->dispatch(new FileSaved($savedPath, disk: 'invoices'));
         }
 
-        if(!isset($savedPath)) {
-            $message = sprintf('No PDF could be generated for invoice %s ', $invoice->getId());
-            $failure = new CannotGeneratePdfException($message);
+        try {
+            dispatch(new UploadInvoicePdfToS3Job($invoice->getId()));
+        } catch (\Throwable $e) {
+            $message = sprintf('Dispatching S3 upload job for invoice %s failed', $invoice->getId());
+            $failure = $e instanceof CannotGeneratePdfException ? $e : new CannotGeneratePdfException($message, previous: $e);
             $this->dispatcher->dispatch(new FileFailed($failure));
-        } else {
-            $this->dispatcher->dispatch(new FileSaved($savedPath));
         }
     }
 }

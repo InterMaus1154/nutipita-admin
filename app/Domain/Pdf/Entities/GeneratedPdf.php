@@ -70,5 +70,4 @@ class GeneratedPdf
 
         return ($name === '' ? 'document' : $name) . '.pdf';
     }
-
 }

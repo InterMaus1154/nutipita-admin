@@ -13,6 +13,6 @@ class FileSavedListener
 
     public function handle(FileSaved $event): void
     {
-        $this->logger->info('New file saved to ' . $event->savedPath);
+        $this->logger->info('New file saved to ' . $event->savedPath . ' on disk ' . (is_null($event->disk) ? '(unspecified)' : $event->disk));
     }
 }
