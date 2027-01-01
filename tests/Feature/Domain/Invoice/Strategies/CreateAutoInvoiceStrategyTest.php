@@ -34,6 +34,7 @@ class CreateAutoInvoiceStrategyTest extends TestCase
         // the service tests below create invoices, which also write a pdf
         Storage::fake('local');
         Storage::fake('invoices');
+        Storage::fake('s3');
     }
 
     private function strategyFor(Customer $customer, string $from = '2026-03-01', string $to = '2026-03-07', string $number = '0500', ?DeliveryCharge $charge = null, ?float $credit = null): CreateAutoInvoiceStrategy

@@ -38,6 +38,7 @@ class InvoiceSummaryPdfServiceTest extends TestCase
 
         Storage::fake('local');
         Storage::fake('invoices');
+        Storage::fake('s3');
         View::composer('pdf.invoice-summary', function ($view) {
             $this->captured = $view->getData()['data'] ?? null;
         });

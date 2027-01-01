@@ -30,9 +30,10 @@ class GeneratedPdf
      * @param string $finalPath
      * @param bool $bindWithFilename - Whether to append the filename to the given path
      * @param string $disk
+     * @param array<string, string> $metadata
      * @return string
      */
-    public function saveToLocal(string $finalPath, bool $bindWithFilename = false, string $disk = 'local'): string
+    public function saveToDisk(string $finalPath, bool $bindWithFilename = false, string $disk = 'local', array $metadata = []): string
     {
         $filename = $this->getFilename();
         if ($bindWithFilename) {
@@ -50,7 +51,11 @@ class GeneratedPdf
             $this->filesystem->disk($disk)->put($resolvedPath, $output);
             return $resolvedPath;
         } catch (\Throwable $e) {
-            throw new CannotGeneratePdfException('Pdf generation failed', previous: $e);
+            $text = '';
+            foreach ($metadata as $key => $value) {
+                $text .= "$key:$value, ";
+            }
+            throw new CannotGeneratePdfException('Pdf saving failed to disk ' . $disk . ' ' . $text, previous: $e);
         }
     }
 
@@ -65,5 +70,4 @@ class GeneratedPdf
 
         return ($name === '' ? 'document' : $name) . '.pdf';
     }
-
 }

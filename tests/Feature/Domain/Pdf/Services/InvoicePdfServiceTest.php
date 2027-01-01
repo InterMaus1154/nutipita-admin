@@ -38,6 +38,7 @@ class InvoicePdfServiceTest extends TestCase
 
         Storage::fake('local');
         Storage::fake('invoices');
+        Storage::fake('s3');
         View::getFinder()->prependLocation(base_path('tests/Fixtures/views'));
         View::composer('pdf.invoice', function ($view) {
             $this->captured = $view->getData()['data'] ?? null;
