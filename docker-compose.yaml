@@ -24,6 +24,19 @@ services:
     depends_on:
       - db
       - redis
+  queue:
+    build:
+      context: .
+      target: app
+    restart: unless-stopped
+    command: php artisan queue:work --sleep=3 --tries=3 --max-jobs=200 --memory=128
+    user: "33:33"
+    volumes:
+      - ./.env:/var/www/html/.env:ro
+      - ./storage:/var/www/html/storage
+    depends_on:
+      - db
+      - redis
 
   web:
     build:
@@ -33,7 +46,9 @@ services:
     ports:
       - "127.0.0.1:${WEB_PORT:-8090}:80"
     depends_on:
-      - app
+      app:
+        condition: service_started
+        restart: true
 
   db:
     image: mysql:8.4
