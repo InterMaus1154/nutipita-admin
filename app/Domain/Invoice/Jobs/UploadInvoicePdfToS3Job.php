@@ -9,61 +9,49 @@ use App\Domain\Pdf\Events\FileSaved;
 use App\Domain\Pdf\Exceptions\CannotGeneratePdfException;
 use App\Domain\Pdf\Services\InvoicePdfService;
 use App\Helpers\DispatcherInterface;
-use Illuminate\Contracts\Queue\ShouldBeUnique;
-use Illuminate\Contracts\Queue\ShouldQueue;
-use Illuminate\Foundation\Queue\Queueable;
+use App\Helpers\UniqueJob;
 use Psr\Log\LoggerInterface;
 
-class UploadInvoicePdfToS3Job implements ShouldQueue, ShouldBeUnique
+class UploadInvoicePdfToS3Job extends UniqueJob
 {
-    use Queueable;
-
     public int $uniqueFor = 120;
 
-    /**
-     * Create a new job instance.
-     */
-    public function __construct(private int $invoiceId)
+    public int $tries = 3;
+
+    public int $backoff = 15;
+
+    public function __construct(private readonly int $invoiceId)
     {
-        //
     }
 
-    /**
-     * Execute the job.
-     */
-    public function handle(InvoiceRepository $invoices, LoggerInterface $logger, InvoicePdfService $pdfService, DispatcherInterface $dispatcher): void
+    public function handle(InvoiceRepository $invoices, InvoicePdfService $pdfService, DispatcherInterface $dispatcher): void
     {
         $invoice = $invoices->findById($this->invoiceId);
-        if(is_null($invoice)) {
+        if (is_null($invoice)) {
             $this->fail(new InvoiceNotFoundException($this->invoiceId));
             return;
         }
 
         $generatedPdf = $pdfService->forId($invoice->getId());
 
-        try {
-            $savedPath = $generatedPdf->saveToDisk($invoice->getInvoicePath(), disk: 's3', metadata: ['entity' => 'invoice', 'id' => $invoice->getId()]);
-            $dispatcher->dispatch(new FileSaved($savedPath, disk: 's3'));
-        }catch (\Throwable $e) {
-            $message = sprintf('PDF saving failed for invoice %s for s3 disk', $this->invoiceId);
-            $failure = new CannotGeneratePdfException($message, previous: $e);
-            $this->fail($failure);
-        }
+        $savedPath = $generatedPdf->saveToDisk($invoice->getInvoicePath(), disk: 's3', metadata: ['entity' => 'invoice', 'id' => $invoice->getId()]);
+
+        $dispatcher->dispatch(new FileSaved($savedPath, disk: 's3'));
     }
 
     public function failed(\Throwable $exception): void
     {
-        $dispatcher = app(DispatcherInterface::class);
-        $message = sprintf('PDF saving failed for invoice %s for s3 disk', $this->invoiceId);
-        if(!$exception instanceof CannotGeneratePdfException) {
+        if (!$exception instanceof CannotGeneratePdfException) {
+            $message = sprintf('PDF saving failed for invoice %s for s3 disk', $this->invoiceId);
             $failure = new CannotGeneratePdfException($message, previous: $exception);
         }
 
+        $dispatcher = app(DispatcherInterface::class);
         $dispatcher->dispatch(new FileFailed($failure ?? $exception));
     }
 
     public function uniqueId(): string
     {
-        return (string) $this->invoiceId;
+        return (string)$this->invoiceId;
     }
 }

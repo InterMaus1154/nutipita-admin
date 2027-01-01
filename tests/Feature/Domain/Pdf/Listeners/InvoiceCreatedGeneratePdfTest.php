@@ -5,6 +5,7 @@ namespace Tests\Feature\Domain\Pdf\Listeners;
 use App\Domain\Invoice\Entities\Invoice;
 use App\Domain\Invoice\Events\InvoiceCreated;
 use App\Domain\Invoice\Exceptions\InvoiceNotFoundException;
+use App\Domain\Invoice\Jobs\UploadInvoicePdfToS3Job;
 use App\Domain\Invoice\Services\InvoiceService;
 use App\Domain\Invoice\Strategies\CreateInvoiceStrategyFactory;
 use App\Domain\Pdf\Events\FileFailed;
@@ -14,7 +15,9 @@ use App\Domain\Pdf\Exceptions\NoProductLinesForInvoicePdfException;
 use App\Helpers\DispatcherInterface;
 use App\Models\InvoiceProduct;
 use App\Models\Product;
+use Illuminate\Contracts\Bus\Dispatcher as BusDispatcher;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\Queue;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Facades\View;
 use League\Flysystem\FilesystemException;
@@ -24,7 +27,8 @@ use Tests\TestCase;
 use Tests\TestHelpers;
 
 /**
- * The pdf step after an invoice is created. It uses the real pdf.invoice template and fake invoices and s3 disks.
+ * The pdf step after an invoice is created. It uses the real pdf.invoice template and a fake invoices disk.
+ * The queue is faked: the s3 upload itself is covered by UploadInvoicePdfToS3JobTest.
  */
 class InvoiceCreatedGeneratePdfTest extends TestCase
 {
@@ -45,6 +49,7 @@ class InvoiceCreatedGeneratePdfTest extends TestCase
         Storage::fake('local');
         Storage::fake('invoices');
         Storage::fake('s3');
+        Queue::fake();
 
         $this->dispatcher()->listen(FileSaved::class, function (FileSaved $event) {
             $this->saved = $event;
@@ -104,21 +109,6 @@ class InvoiceCreatedGeneratePdfTest extends TestCase
         Storage::forgetDisk('invoices');
     }
 
-    /**
-     * Makes uploads to s3 fail for real: the s3 driver refuses an empty bucket before anything is sent
-     */
-    private function makeTheS3DiskFail(): void
-    {
-        config([
-            'filesystems.disks.s3.key' => 'test',
-            'filesystems.disks.s3.secret' => 'test',
-            'filesystems.disks.s3.region' => 'us-east-1',
-            'filesystems.disks.s3.endpoint' => 'http://127.0.0.1:1',
-            'filesystems.disks.s3.bucket' => '',
-        ]);
-        Storage::forgetDisk('s3');
-    }
-
     private function useABrokenTemplate(): void
     {
         View::getFinder()->prependLocation(base_path('tests/Fixtures/broken_views'));
@@ -170,6 +160,12 @@ class InvoiceCreatedGeneratePdfTest extends TestCase
         return sprintf('Pdf saving failed to disk %s entity:invoice, entity_id:%s, ', $disk, $invoice->invoice_id);
     }
 
+    private function assertUploadQueuedFor(Invoice $invoice): void
+    {
+        Queue::assertPushed(UploadInvoicePdfToS3Job::class, 1);
+        Queue::assertPushed(fn(UploadInvoicePdfToS3Job $job) => $job->uniqueId() === (string)$invoice->invoice_id);
+    }
+
     /**
      * Rendering failed, so there is exactly one failure and nothing was saved
      */
@@ -182,7 +178,7 @@ class InvoiceCreatedGeneratePdfTest extends TestCase
         $this->assertInstanceOf($causeClass, $this->failures[0]->exception->getPrevious());
         $this->assertNull($this->saved, 'FileSaved must not be dispatched when generation failed');
         $this->assertSame([], Storage::disk('invoices')->allFiles());
-        $this->assertSame([], Storage::disk('s3')->allFiles());
+        Queue::assertNothingPushed();
     }
 
     // ====
@@ -210,16 +206,14 @@ class InvoiceCreatedGeneratePdfTest extends TestCase
         $this->assertSame([], $this->failures);
     }
 
-    public function test_it_uploads_the_same_pdf_to_s3_at_the_invoice_path(): void
+    public function test_it_queues_the_s3_upload_for_the_invoice(): void
     {
         $invoice = $this->invoiceWithLine();
 
         $this->dispatchCreated($invoice);
 
-        Storage::disk('s3')->assertExists($invoice->invoice_path);
-        $uploaded = Storage::disk('s3')->get($invoice->invoice_path);
-        $this->assertStringStartsWith('%PDF', $uploaded);
-        $this->assertSame(strlen(Storage::disk('invoices')->get($invoice->invoice_path)), strlen($uploaded));
+        $this->assertUploadQueuedFor($invoice);
+        $this->assertSame([], Storage::disk('s3')->allFiles(), 'the listener itself does not upload');
     }
 
     public function test_it_does_not_write_to_the_local_disk(): void
@@ -242,49 +236,36 @@ class InvoiceCreatedGeneratePdfTest extends TestCase
     }
 
     // ====
-    // one or both disks failing
+    // the invoices disk or the queue failing
     // ====
 
-    public function test_when_only_s3_fails_the_local_file_is_saved_and_the_failure_reported(): void
+    public function test_when_the_invoices_disk_fails_the_s3_upload_is_still_queued(): void
     {
-        $this->makeTheS3DiskFail();
+        $this->makeTheInvoicesDiskUnwritable();
+        $invoice = $this->invoiceWithLine();
+
+        $this->dispatchCreated($invoice);
+
+        $this->assertNull($this->saved);
+        $this->assertSame([$this->saveFailureMessage('invoices', $invoice)], $this->failureMessages());
+        $this->assertInstanceOf(FilesystemException::class, $this->failures[0]->exception->getPrevious());
+        $this->assertUploadQueuedFor($invoice);
+    }
+
+    public function test_when_the_upload_cannot_be_queued_the_local_file_is_kept_and_the_failure_reported(): void
+    {
+        $this->mock(BusDispatcher::class)->shouldReceive('dispatch')->once()->andThrow(new \RuntimeException('the queue is down'));
         $invoice = $this->invoiceWithLine();
 
         $this->dispatchCreated($invoice);
 
         Storage::disk('invoices')->assertExists($invoice->invoice_path);
         $this->assertSame($invoice->invoice_path, $this->saved?->savedPath);
-        $this->assertSame([$this->saveFailureMessage('s3', $invoice)], $this->failureMessages());
-        $this->assertInstanceOf(FilesystemException::class, $this->failures[0]->exception->getPrevious());
-    }
-
-    public function test_when_only_the_invoices_disk_fails_it_is_still_uploaded_to_s3(): void
-    {
-        $this->makeTheInvoicesDiskUnwritable();
-        $invoice = $this->invoiceWithLine();
-
-        $this->dispatchCreated($invoice);
-
-        Storage::disk('s3')->assertExists($invoice->invoice_path);
-        $this->assertSame($invoice->invoice_path, $this->saved?->savedPath);
-        $this->assertSame([$this->saveFailureMessage('invoices', $invoice)], $this->failureMessages());
-        $this->assertInstanceOf(FilesystemException::class, $this->failures[0]->exception->getPrevious());
-    }
-
-    public function test_it_fails_when_the_pdf_was_saved_nowhere(): void
-    {
-        $this->makeTheInvoicesDiskUnwritable();
-        $this->makeTheS3DiskFail();
-        $invoice = $this->invoiceWithLine();
-
-        $this->dispatchCreated($invoice);
-
-        $this->assertNull($this->saved, 'FileSaved must not be dispatched when nothing was saved');
-        $this->assertSame([
-            $this->saveFailureMessage('invoices', $invoice),
-            $this->saveFailureMessage('s3', $invoice),
-            sprintf('No PDF could be generated for invoice %s ', $invoice->invoice_id),
-        ], $this->failureMessages());
+        $this->assertSame(
+            [sprintf('Dispatching S3 upload job for invoice %s failed', $invoice->invoice_id)],
+            $this->failureMessages()
+        );
+        $this->assertSame('the queue is down', $this->failures[0]->exception->getPrevious()?->getMessage());
     }
 
     public function test_the_saved_file_is_logged(): void
@@ -331,7 +312,7 @@ class InvoiceCreatedGeneratePdfTest extends TestCase
         $this->assertCount(1, $this->failures);
         $this->assertContains('template exploded', $this->chainMessages($this->failures[0]->exception));
         $this->assertSame([], Storage::disk('invoices')->allFiles());
-        $this->assertSame([], Storage::disk('s3')->allFiles());
+        Queue::assertNothingPushed();
         $this->assertNull($this->saved);
     }
 
@@ -410,10 +391,9 @@ class InvoiceCreatedGeneratePdfTest extends TestCase
         return $order->order_id;
     }
 
-    public function test_creating_an_invoice_succeeds_even_when_the_pdf_can_be_saved_nowhere(): void
+    public function test_creating_an_invoice_succeeds_even_when_the_disk_cannot_be_written(): void
     {
         $this->makeTheInvoicesDiskUnwritable();
-        $this->makeTheS3DiskFail();
         $logger = $this->recordLogs();
         $orderId = $this->orderWithLines();
 
@@ -423,8 +403,8 @@ class InvoiceCreatedGeneratePdfTest extends TestCase
         $this->assertDatabaseHas('invoice_orders', ['invoice_id' => $invoice->invoice_id, 'order_id' => $orderId]);
         $this->assertSame('O_DELIVERED_UNPAID', $this->storedOrderStatus($orderId));
         $this->assertNull($this->saved);
-        $this->assertCount(3, $this->failures);
-        $this->assertCount(3, array_filter($logger->records, fn($r) => $r['level'] === 'error'));
+        $this->assertCount(1, $this->failures);
+        $this->assertCount(1, array_filter($logger->records, fn($r) => $r['level'] === 'error'));
     }
 
     public function test_creating_an_invoice_succeeds_even_when_the_template_fails(): void
@@ -438,17 +418,17 @@ class InvoiceCreatedGeneratePdfTest extends TestCase
         $this->assertSame('O_DELIVERED_UNPAID', $this->storedOrderStatus($orderId));
         $this->assertCount(1, $this->failures);
         $this->assertSame([], Storage::disk('invoices')->allFiles());
-        $this->assertSame([], Storage::disk('s3')->allFiles());
+        Queue::assertNothingPushed();
     }
 
-    public function test_creating_an_invoice_writes_its_pdf_to_the_invoices_disk_and_s3(): void
+    public function test_creating_an_invoice_writes_its_pdf_and_queues_the_s3_upload(): void
     {
         $orderId = $this->orderWithLines();
 
         $invoice = $this->createThroughTheService($orderId);
 
         Storage::disk('invoices')->assertExists($invoice->invoice_path);
-        Storage::disk('s3')->assertExists($invoice->invoice_path);
         $this->assertSame($invoice->invoice_path, $this->saved?->savedPath);
+        $this->assertUploadQueuedFor($invoice);
     }
 }
