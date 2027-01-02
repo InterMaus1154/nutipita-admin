@@ -3,7 +3,9 @@
 namespace App\Models;
 
 // use Illuminate\Contracts\Auth\MustVerifyEmail;
+use App\Domain\UserSetting\Entities\UserSetting;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
+use Illuminate\Database\Eloquent\Relations\HasOne;
 use Illuminate\Foundation\Auth\User as Authenticatable;
 use Illuminate\Notifications\Notifiable;
 
@@ -36,9 +38,17 @@ class User extends Authenticatable
         ];
     }
 
-    public function settings()
+    /**
+     * @return HasOne<UserSetting>
+     */
+    public function settings(): HasOne
     {
         return $this->hasOne(UserSetting::class, 'user_id', 'user_id');
+    }
+
+    public function getId(): int
+    {
+        return $this->getAttribute('user_id');
     }
 
 }
