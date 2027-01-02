@@ -48,6 +48,8 @@ class CustomerList extends Component
 
     public function render(): View
     {
+        $this->products->load('customPrices');
+
         $customerQuery = Customer::query()
             ->with('customPrices', 'customPrices.product')
             ->select('*');
