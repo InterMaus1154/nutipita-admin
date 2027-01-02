@@ -46,4 +46,9 @@ class User extends Authenticatable
         return $this->hasOne(UserSetting::class, 'user_id', 'user_id');
     }
 
+    public function getId(): int
+    {
+        return $this->getAttribute('user_id');
+    }
+
 }

@@ -1,11 +1,12 @@
 @php
     use App\Enums\settings\UserColorMode;
     use App\Enums\settings\UserThemeMode;
+    use App\Domain\UserSetting\Contracts\UserSettingsLocator;
 
-    $settings = auth()->user()?->settings;
-    $fontSize = $settings?->user_font_size->value ?? 16;
-    $colorMode = $settings?->user_color_mode->value ?? 0;
-    $themeMode = $settings?->user_theme_mode->value ?? 0;
+    $settings = app(UserSettingsLocator::class)->forUser(auth()->user()->getId());
+    $fontSize = $settings->getFontSize()->value;
+    $colorMode = $settings->getColorMode()->value;
+    $themeMode = $settings->getThemeMode()->value;
 @endphp
 
     <!doctype html>
