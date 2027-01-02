@@ -14,6 +14,8 @@ class UserSetting extends Model
     protected $table = 'user_settings';
     protected $guarded = [];
     public $timestamps = false;
+    protected $primaryKey = 'user_id';
+    public $incrementing = false;
 
     /**
      * @return BelongsTo<User>
