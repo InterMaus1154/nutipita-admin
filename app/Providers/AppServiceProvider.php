@@ -11,6 +11,7 @@ use App\Domain\Pdf\Listeners\FileFailedListener;
 use App\Domain\Pdf\Listeners\FileSavedListener;
 use App\Domain\Pdf\Listeners\InvoiceCreatedGeneratePdf;
 use App\Domain\Product\Contracts\ProductRepository;
+use App\Domain\UserSetting\Contracts\UserSettingsLocator;
 use App\Domain\UserSetting\Contracts\UserSettingsRepository;
 use App\Helpers\Dispatcher;
 use App\Helpers\DispatcherInterface;
@@ -20,8 +21,10 @@ use App\Http\Middleware\AuthMiddleware;
 use App\Infrastructure\Invoice\InvoiceEloquentRepository;
 use App\Infrastructure\Order\OrderEloquentRepository;
 use App\Infrastructure\Product\ProductEloquentRepository;
+use App\Infrastructure\UserSetting\UserSettingsCacheLocator;
 use App\Infrastructure\UserSetting\UserSettingsEloquentRepository;
 use Detection\MobileDetect;
+use Illuminate\Cache\CacheManager;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\LazyLoadingViolationException;
 use Illuminate\Queue\Events\JobQueued as IlluminateJobQueued;
@@ -32,6 +35,7 @@ use Illuminate\Support\Facades\View;
 use Illuminate\Support\ServiceProvider;
 use Livewire\LivewireManager;
 use Psr\Log\LoggerInterface;
+use Psr\SimpleCache\CacheInterface;
 
 class AppServiceProvider extends ServiceProvider
 {
@@ -45,6 +49,7 @@ class AppServiceProvider extends ServiceProvider
         $this->app->singleton(DispatcherInterface::class, Dispatcher::class);
         $this->app->bind(ProductRepository::class, ProductEloquentRepository::class);
         $this->app->bind(UserSettingsRepository::class, UserSettingsEloquentRepository::class);
+        $this->app->scoped(UserSettingsLocator::class, UserSettingsCacheLocator::class);
     }
 
     /**
@@ -104,7 +109,7 @@ class AppServiceProvider extends ServiceProvider
 
     private function customJobListenerRegister(DispatcherInterface $dispatcher): void
     {
-        Event::listen(function (IlluminateJobQueued $event) use($dispatcher){
+        Event::listen(function (IlluminateJobQueued $event) use ($dispatcher) {
             $dispatcher->dispatch(new JobQueued($event));
         });
 

@@ -74,4 +74,9 @@ class UserSetting extends Model
     {
         $this->setAttribute('user_font_size', $fontSize);
     }
+
+    public function getUserId(): int
+    {
+        return $this->getAttribute('user_id');
+    }
 }
