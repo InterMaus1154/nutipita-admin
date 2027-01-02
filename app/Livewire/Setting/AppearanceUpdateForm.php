@@ -2,6 +2,11 @@
 
 namespace App\Livewire\Setting;
 
+use App\Domain\UserSetting\Contracts\UserSettingsLocator;
+use App\Domain\UserSetting\Entities\UserSetting;
+use App\Enums\settings\UserColorMode;
+use App\Enums\settings\UserFontSize;
+use App\Enums\settings\UserThemeMode;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
 use Illuminate\View\View;
@@ -16,10 +21,10 @@ class AppearanceUpdateForm extends Component
 
     public function mount(): void
     {
-        $settings = auth()->user()?->settings;
-        $fontSize = $settings?->user_font_size->value ?? 16;
-        $colorMode = $settings?->user_color_mode->value ?? 0;
-        $themeMode = $settings?->user_theme_mode->value ?? 0;
+        $settings = app(UserSettingsLocator::class)->forUser(auth()->user()->getId());
+        $fontSize = $settings->getFontSize()->value;
+        $colorMode = $settings->getColorMode()->value;
+        $themeMode = $settings->getThemeMode()->value;
 
         $this->colorMode = $colorMode;
         $this->themeMode = $themeMode;
@@ -30,13 +35,13 @@ class AppearanceUpdateForm extends Component
     {
         DB::beginTransaction();
         try{
-            auth()->user()->settings()->update([
-                'user_font_size' => $this->fontSize,
-                'user_color_mode' => $this->colorMode,
-                'user_theme_mode' => $this->themeMode
-            ]);
+            $setting = app(UserSettingsLocator::class)->forUser(auth()->user()->getId());
+            $setting->setColorMode(UserColorMode::from($this->colorMode));
+            $setting->setFontSize(UserFontSize::from($this->fontSize));
+            $setting->setThemeMode(UserThemeMode::from($this->themeMode));
+            app(UserSettingsLocator::class)->commit($setting);
             DB::commit();
-        }catch (\Exception $e){
+        }catch (\Throwable $e){
             DB::rollBack();
             Log::error('Error updating user settings');
             Log::error($e->getMessage());
